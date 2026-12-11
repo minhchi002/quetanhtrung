@@ -1,70 +1,174 @@
-# Quét ảnh trùng
+<div align="center">
 
-Ứng dụng Android tìm ảnh trùng lặp trong thư viện ảnh và đề xuất dọn dẹp.
-Phần phân tích ảnh (perceptual hash, điểm chất lượng, so khớp) chạy trong lõi
-Rust qua JNI; toàn bộ giao diện viết bằng Kotlin + Jetpack Compose.
+  <img src="app/src/main/ic_launcher-playstore.png" width="110" alt="Quét ảnh trùng" />
+
+  <h1>Quét ảnh trùng</h1>
+
+  <p><b>Tìm và dọn dẹp ảnh trùng lặp trong thư viện ảnh Android</b></p>
+
+  <p>Phân tích ảnh chạy trong lõi Rust qua JNI · Giao diện Jetpack Compose · 100 % offline</p>
+
+  <p>
+    <a href="https://kotlinlang.org"><img src="https://img.shields.io/badge/Kotlin-2.5-7F52FF?logo=kotlin&amp;logoColor=white" alt="Kotlin"></a>
+    <a href="https://developer.android.com/jetpack/compose"><img src="https://img.shields.io/badge/Jetpack%20Compose-BOM%202026.12-4285F4?logo=jetpackcompose&amp;logoColor=white" alt="Jetpack Compose"></a>
+    <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Rust-1.8x-000000?logo=rust&amp;logoColor=white" alt="Rust"></a>
+    <a href="https://developer.android.com"><img src="https://img.shields.io/badge/Android-24%20%E2%86%92%2037-3DDC84?logo=android&amp;logoColor=white" alt="Android 24 to 37"></a>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License MIT"></a>
+  </p>
+
+</div>
+
+---
+
+## Giới thiệu
+
+Ứng dụng quét thư viện ảnh của máy, gom các ảnh **trùng hoặc gần trùng** thành
+từng cụm, xếp hạng để giữ lại bản đẹp nhất rồi đề xuất dọn dẹp. Không upload
+ảnh lên máy chủ, không cần mạng.
+
+Ảnh được so sánh bằng **perceptual hash** (dHash 64 bit + pHash 64 bit) chứ
+không phải so sánh từng byte, nên vẫn nhận ra ảnh trùng dù đã bị nén lại, đổi
+kích thước hay đổi định dạng. Phần tính toán nặng nằm trong thư viện Rust
+(`libphoton_rust.so`) gọi qua JNI để đạt tốc độ xử lý hàng nghìn ảnh.
 
 ## Tính năng
 
-- Quét thư viện ảnh và gom các ảnh trùng/gần trùng thành từng cụm.
-- Mỗi cụm được xếp hạng, giữ lại bản tốt nhất (ưu tiên độ phân giải và điểm chất lượng).
-- Chọn nhanh theo cụm, xem trước ảnh, xoá vào thùng rác hoặc xoá vĩnh viễn.
-- Lịch sử quét và quét định kỳ trong nền (WorkManager).
-- Giao diện sáng/tối, hỗ trợ màn hình ngang và máy tính bảng.
+| | Tính năng | Mô tả |
+|---|---|---|
+| 🔍 | **Quét thư viện ảnh** | Đọc MediaStore, lọc ứng viên theo kích thước và thời điểm chụp trước khi băm |
+| 🧬 | **So khớp gần trùng** | dHash + pHash, khoảng cách Hamming, tự động gom cụm |
+| 🏆 | **Chọn bản tốt nhất** | Ưu tiên độ phân giải, độ nét và độ phơi sáng; ảnh chụp màn hình bị xếp sau |
+| 🧹 | **Dọn dẹp an toàn** | Chọn theo cụm / chọn tất cả, xem trước ảnh, xoá vào thùng rác hoặc xoá vĩnh viễn |
+| 🕘 | **Lịch sử quét** | Lưu bằng Room, mở lại danh sách ảnh trùng của lần quét gần nhất |
+| ⏰ | **Quét định kỳ** | WorkManager chạy nền khi máy đang sạc, gửi thông báo gợi ý dọn dẹp |
+| 🌗 | **Giao diện** | Sáng/tối, tự co giãn cho màn hình ngang và máy tính bảng |
 
-## Cấu trúc
+## Cách hoạt động
 
 ```
-app/                          Ứng dụng Android
-  src/main/java/vn/edu/quetanhtrung/
-    data/                     Truy vấn MediaStore, băm ảnh, gom cụm
-    data/db/                  Room: lịch sử quét, nhóm ảnh trùng
-    nativebridge/             Cầu JNI sang libphoton_rust.so
-    ui/                       ViewModel, component, screen
-    worker/                   Worker quét định kỳ
-rust-core/                    Lõi xử lý ảnh
-  src/hashing.rs              dHash, pHash (DCT), độ nét, phơi sáng, điểm chất lượng
-  src/matcher.rs              Lọc ứng viên theo kích thước/burst, gom cụm theo Hamming
-  src/lib.rs                  Các hàm JNI
-  verify-android.ps1          Kiểm tra symbol JNI và căn lề 16 KB của thư viện đã build
+ MediaStore ──► PhotoRepository ──► CandidateHasher ──► ImageHashEngine
+ (ảnh trong máy)   (truy vấn)         (lọc ứng viên)      (JNI)
+                                                             │
+                                    ┌────────────────────────┘
+                                    ▼
+                        ┌───────────────────────┐
+                        │   libphoton_rust.so   │
+                        │  dHash · pHash (DCT)  │
+                        │  sharpness · exposure │
+                        │  quality score        │
+                        └───────────┬───────────┘
+                                    ▼
+                        DuplicatePhotoMatcher ──► Room (lịch sử)
+                        (Hamming + gom cụm)  ──► MainViewModel ──► Compose UI
 ```
 
-Dữ liệu ảnh truyền qua JNI dưới dạng `LongArray` phẳng để tránh tạo object
-trong vòng lặp. Nếu thư viện native không nạp được (ví dụ khi chạy unit test
-trên JVM), `ImageHashEngine` tự tính hash bằng Kotlin.
+**Ba bước xử lý**
 
-## Build
+1. **Lọc thô** — chỉ những ảnh có kích thước và tỉ lệ gần nhau, hoặc chụp
+   trong vòng 30 giây (burst), mới được đem đi băm. Nhờ vậy số ảnh phải giải mã
+   giảm mạnh trên thư viện lớn.
+2. **Băm ảnh** — ảnh được giải mã ở cạnh ngắn ~64 px, tính dHash, pHash (DCT
+   32×32 giữ 8×8 tần số thấp), độ nét và độ phơi sáng. Các giá trị trả về
+   trong **một `LongArray` phẳng** thay vì tạo object cho từng ảnh.
+3. **Gom cụm** — hai ảnh được coi là trùng khi khoảng cách Hamming của hash
+   dưới ngưỡng; mỗi cụm được sắp xếp để bản chất lượng cao nhất đứng đầu.
 
-Yêu cầu: JDK 21, Android SDK 37, Android NDK 27.3.13750724.
+## Công nghệ
 
-```powershell
-# 1. Build lõi Rust
+| Thành phần | Lựa chọn | Vai trò |
+|---|---|---|
+| Ngôn ngữ | Kotlin 2.5 | Toàn bộ tầng ứng dụng |
+| Giao diện | Jetpack Compose + Material 3 | Khai báo UI, theme sáng/tối tự viết |
+| Xử lý ảnh | Rust (`blake3`, `jni`) | Băm ảnh, chấm điểm, gom cụm |
+| Cầu nối | JNI (`libphoton_rust.so`) | Kotlin ↔ Rust, dữ liệu dạng mảng phẳng |
+| Lưu trữ | Room (KSP) | Lịch sử quét, nhóm ảnh trùng |
+| Nền | WorkManager | Quét định kỳ khi đang sạc |
+| Ảnh | Coil | Hiển thị thumbnail, cache bộ nhớ |
+| Test | JUnit 4 + Robolectric | Chạy unit test không cần thiết bị |
+
+## Cấu trúc thư mục
+
+```
+quetanhtrung/
+├── app/src/main/java/vn/edu/quetanhtrung/
+│   ├── MainActivity.kt            Điều hướng màn hình, quyền, xoá ảnh
+│   ├── MediaPermissions.kt        Xin quyền đọc ảnh theo từng phiên bản Android
+│   ├── data/
+│   │   ├── PhotoRepository.kt     Truy vấn MediaStore
+│   │   ├── CandidateHasher.kt     Chọn ứng viên, gọi engine, giới hạn song song
+│   │   ├── ImageHashEngine.kt     Giải mã ảnh + gọi Rust (có fallback Kotlin)
+│   │   ├── DuplicatePhotoMatcher.kt  Hamming, gom cụm, xếp hạng
+│   │   └── db/                    Room: entity, DAO, lưu lịch sử
+│   ├── nativebridge/
+│   │   └── RustPhotoEngine.kt     Khai báo external fun, đóng gói mảng LongArray
+│   ├── ui/
+│   │   ├── MainViewModel.kt       Trạng thái màn hình, luồng quét, ghi DB
+│   │   ├── components/            Button, Card, Dialog, TopBar dùng chung
+│   │   ├── screens/               Dashboard · Scanning · Result · Cleanup · History
+│   │   └── theme/                 Màu, typography, theme sáng/tối
+│   └── worker/PeriodicScanWorker.kt
+├── app/src/main/jniLibs/          libphoton_rust.so cho 3 ABI
+├── app/src/test/                  Unit test
+└── rust-core/
+    ├── src/hashing.rs             dHash, pHash, độ nét, phơi sáng, điểm chất lượng
+    ├── src/matcher.rs             Lọc ứng viên, gom cụm
+    ├── src/lib.rs                 Các hàm JNI
+    └── verify-android.ps1         Kiểm tra symbol JNI + căn lề 16 KB
+```
+
+## Build & chạy
+
+**Yêu cầu:** JDK 21 · Android SDK 37 · Android NDK 27.3.13750724 · Rust + cargo-ndk
+
+```bash
+# 1. Build lõi Rust cho cả ba ABI (bỏ qua được nếu chỉ sửa Kotlin,
+#    vì app/src/main/jniLibs đã có sẵn thư viện)
 cd rust-core
-$env:ANDROID_NDK_HOME = "$env:LOCALAPPDATA\Android\Sdk\ndk\27.3.13750724"
-cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 -o ../app/src/main/jniLibs build --release
+export ANDROID_NDK_HOME="$HOME/Android/Sdk/ndk/27.3.13750724"
+cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 \
+      -o ../app/src/main/jniLibs build --release
 
-# 2. Kiểm tra thư viện: symbol JNI + LOAD segment căn 16 KB
-.\verify-android.ps1
+# 2. Kiểm tra thư viện vừa build: symbol JNI và LOAD segment căn 16 KB
+pwsh ./verify-android.ps1
 
-# 3. Build APK
+# 3. Build APK debug
 cd ..
-.\gradlew.bat :app:assembleDebug
+./gradlew :app:assembleDebug
 ```
 
-Chỉ sửa phần Kotlin thì có thể bỏ qua bước 1–2 vì `app/src/main/jniLibs` đã có
-sẵn thư viện của cả ba ABI.
+APK nằm ở `app/build/outputs/apk/debug/app-debug.apk`. Cài lên máy:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
 
 ## Test
 
-```powershell
-.\gradlew.bat :app:testDebugUnitTest
+```bash
+./gradlew :app:testDebugUnitTest
 ```
 
 `DuplicatePhotoMatcherTest` kiểm tra khoảng cách Hamming, lọc ứng viên theo
-kích thước và burst 30 giây, gom cụm và thứ tự ưu tiên trong cụm.
+kích thước và burst 30 giây, gom cụm, và thứ tự ưu tiên trong cụm (ảnh full-res
+phải đứng trước thumbnail dù thumbnail có điểm chất lượng nhỉnh hơn).
 
-## Ghi chú
+## Ghi chú kỹ thuật
 
-- `minSdk` 24, `targetSdk` 37.
-- Ứng dụng cần quyền đọc ảnh; xoá ảnh trên Android 11+ dùng thùng rác của hệ thống.
-- Chuỗi giao diện nằm trong `app/src/main/res/values/strings.xml`.
+- **Không tạo object trong vòng lặp nóng.** Danh sách ảnh được đóng gói thành
+  `LongArray` (mỗi ảnh 3 hoặc 8 giá trị) rồi truyền một lần sang Rust.
+- **Panic không được làm sập app.** Mọi hàm JNI bọc trong `catch_unwind` và trả
+  về giá trị rỗng; module thuần Rust được đánh dấu `#[forbid(unsafe_code)]`.
+- **Căn lề 16 KB.** Thư viện 64-bit build với `-Wl,-z,max-page-size=16384` theo
+  yêu cầu của Android 15+ trên thiết bị page size 16 KB, và được kiểm tra tự
+  động bằng `verify-android.ps1`.
+- **Fallback Kotlin.** Khi thư viện native không nạp được (ví dụ unit test trên
+  JVM), `ImageHashEngine` tự tính dHash/pHash bằng Kotlin, chỉ mất điểm chất lượng.
+- **Xoá ảnh đúng chuẩn.** Android 11+ dùng `MediaStore.createDeleteRequest` (hộp
+  thoại hệ thống, có thùng rác); Android 10 dùng `RecoverableSecurityException`
+  rồi xoá lại sau khi người dùng đồng ý.
+- **R8.** Quy tắc giữ class cầu nối JNI nằm trong `app/src/main/keepRules/rules.keep`.
+
+## Giấy phép
+
+Phát hành theo giấy phép [MIT](LICENSE).
+

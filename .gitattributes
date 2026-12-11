@@ -1,2 +1,26 @@
 # Auto detect text files and perform LF normalization
-* text=auto
+* text=auto eol=lf
+
+# Mã nguồn và tài liệu: luôn dùng LF
+*.kt    text
+*.kts   text
+*.rs    text
+*.toml  text
+*.md    text
+*.xml   text
+*.json  text
+*.yml   text
+*.yaml  text
+*.ps1   text
+
+# Wrapper của Gradle: bản Unix cần LF, bản Windows cần CRLF
+gradlew text eol=lf
+*.bat   text eol=crlf
+
+# File nhị phân - git không được đổi line-ending
+*.so    binary
+*.jar   binary
+*.webp  binary
+*.png   binary
+*.jks   binary
+
