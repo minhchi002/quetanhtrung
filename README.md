@@ -20,6 +20,25 @@
 
 ---
 
+## Ảnh chụp màn hình
+
+<div align="center">
+
+  <table>
+    <tr>
+      <td align="center"><img src="docs/screenshots/01-dashboard.png" width="200" alt="Màn hình chính" /><br /><sub><b>Màn hình chính</b></sub></td>
+      <td align="center"><img src="docs/screenshots/02-scanning.png" width="200" alt="Đang quét" /><br /><sub><b>Đang quét</b></sub></td>
+      <td align="center"><img src="docs/screenshots/03-result.png" width="200" alt="Kết quả phân tích" /><br /><sub><b>Kết quả phân tích</b></sub></td>
+    </tr>
+    <tr>
+      <td align="center"><img src="docs/screenshots/04-cleanup-suggestions.png" width="200" alt="Đề xuất dọn dẹp" /><br /><sub><b>Đề xuất dọn dẹp</b></sub></td>
+      <td align="center"><img src="docs/screenshots/05-scan-history.png" width="200" alt="Lịch sử quét" /><br /><sub><b>Lịch sử quét</b></sub></td>
+      <td align="center"><img src="docs/screenshots/06-dashboard-dark.png" width="200" alt="Chế độ tối" /><br /><sub><b>Chế độ tối</b></sub></td>
+    </tr>
+  </table>
+
+</div>
+
 ## Giới thiệu
 
 Ứng dụng quét thư viện ảnh của máy, gom các ảnh **trùng hoặc gần trùng** thành
