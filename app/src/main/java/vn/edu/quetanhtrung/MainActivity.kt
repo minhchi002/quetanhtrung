@@ -79,7 +79,7 @@ class MainActivity : ComponentActivity() {
         if (pending.retryAfterConsent) {
             deleteDirectly(pending.photos, pending.toTrash)
         } else {
-            onPhotosDeleted(pending.photos.map { it.id }.toSet(), pending.toTrash)
+            confirmSystemDeletion(pending)
         }
     }
 
@@ -240,25 +240,32 @@ class MainActivity : ComponentActivity() {
     /** Used with All Files Access, and on Android 10 and older. */
     private fun deleteDirectly(photos: List<PhotoItem>, toTrash: Boolean) {
         lifecycleScope.launch {
-            // Deleting a batch is one content resolver call per photo, so it must not block the UI.
-            val outcome = withContext(Dispatchers.IO) { deleteBatchWithoutAsking(photos, toTrash) }
+            // Ignore a second tap while a batch is still running. The check sits inside the coroutine
+            // so the flag can never stay set if the scope was already cancelled.
+            if (!viewModel.beginDeleting()) return@launch
+            try {
+                // Deleting a batch is one content resolver call per photo, so it must not block the UI.
+                val outcome = withContext(Dispatchers.IO) { deleteBatchWithoutAsking(photos, toTrash) }
 
-            if (outcome.deleted.isNotEmpty()) onPhotosDeleted(outcome.deleted, toTrash)
+                if (outcome.deleted.isNotEmpty()) onPhotosDeleted(outcome.deleted, toTrash)
 
-            val consent = outcome.consent
-            if (consent != null) {
-                viewModel.pendingDeletion =
-                    PendingDeletion(outcome.retryFrom, toTrash, retryAfterConsent = true)
-                deleteRequestLauncher.launch(
-                    IntentSenderRequest.Builder(consent.userAction.actionIntent.intentSender).build()
-                )
-                return@launch
-            }
+                val consent = outcome.consent
+                if (consent != null) {
+                    viewModel.pendingDeletion =
+                        PendingDeletion(outcome.retryFrom, toTrash, retryAfterConsent = true)
+                    deleteRequestLauncher.launch(
+                        IntentSenderRequest.Builder(consent.userAction.actionIntent.intentSender).build()
+                    )
+                    return@launch
+                }
 
-            if (outcome.needsConfirmation.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                requestSystemDeletion(outcome.needsConfirmation, toTrash)
-            } else if (outcome.deleted.isEmpty()) {
-                showDeleteFailed()
+                if (outcome.needsConfirmation.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    requestSystemDeletion(outcome.needsConfirmation, toTrash)
+                } else if (outcome.deleted.isEmpty()) {
+                    showDeleteFailed()
+                }
+            } finally {
+                viewModel.endDeleting()
             }
         }
     }
@@ -326,6 +333,58 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * The system reports success even when it skipped a photo, so ask MediaStore which ids are
+     * really gone before dropping them from the list. Trashed photos are hidden from this query too,
+     * so one existence check covers both deleting and trashing.
+     */
+    private fun confirmSystemDeletion(pending: PendingDeletion) {
+        lifecycleScope.launch {
+            if (!viewModel.beginDeleting()) return@launch
+            try {
+                val ids = pending.photos.map { it.id }
+                val remaining = withContext(Dispatchers.IO) { findRemainingIds(ids) }
+                val deleted = if (remaining == null) {
+                    // MediaStore could not be read; trust the system rather than block the user.
+                    ids.toSet()
+                } else {
+                    ids.filterNot { it in remaining }.toSet()
+                }
+                if (deleted.isEmpty()) showDeleteFailed() else onPhotosDeleted(deleted, pending.toTrash)
+            } finally {
+                viewModel.endDeleting()
+            }
+        }
+    }
+
+    /** Ids that MediaStore still exposes, or null when the query itself failed. */
+    private fun findRemainingIds(ids: Collection<Long>): Set<Long>? {
+        if (ids.isEmpty()) return emptySet()
+        val idColumn = MediaStore.Images.Media._ID
+        val remaining = mutableSetOf<Long>()
+
+        try {
+            for (chunk in ids.chunked(MAX_SQL_IN_VALUES)) {
+                // One query per chunk instead of one per photo.
+                val selection = idColumn + " IN (" + chunk.joinToString(",") { "?" } + ")"
+                val args = chunk.map { it.toString() }.toTypedArray()
+                contentResolver.query(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    arrayOf(idColumn),
+                    selection,
+                    args,
+                    null
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) remaining += cursor.getLong(0)
+                }
+            }
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Could not verify the deleted photos", e)
+            return null
+        }
+        return remaining
+    }
+
     private fun onPhotosDeleted(ids: Set<Long>, toTrash: Boolean) {
         viewModel.removeDeletedPhotos(ids)
         val message = if (toTrash) getString(R.string.trashed_photos_count, ids.size) else getString(R.string.deleted_photos_count, ids.size)
@@ -354,6 +413,9 @@ class MainActivity : ComponentActivity() {
         const val TARGET_CLEANUP_SUGGESTIONS = "CLEANUP_SUGGESTIONS"
 
         private const val TAG = "MainActivity"
+
+        /** SQLite caps how many values one IN (...) list may hold. */
+        private const val MAX_SQL_IN_VALUES = 500
 
         // The defaults of enableEdgeToEdge(), used behind three-button navigation.
         private val LIGHT_SCRIM = Color.argb(0xE6, 0xFF, 0xFF, 0xFF)
@@ -452,9 +514,11 @@ private fun MainApp(
         UiState.Result -> {
             val groups by viewModel.duplicateGroups.collectAsStateWithLifecycle()
             val deletionMethod by viewModel.deletionMethod.collectAsStateWithLifecycle()
+            val deleting by viewModel.isDeleting.collectAsStateWithLifecycle()
             ResultScreen(
                 duplicateGroups = groups,
                 deletionMethod = deletionMethod,
+                isDeleting = deleting,
                 onSetDeletionMethod = { viewModel.setDeletionMethod(it) },
                 onTogglePhoto = { viewModel.togglePhotoSelection(it) },
                 onToggleGroup = { groupId, select -> viewModel.toggleGroupSelection(groupId, select) },

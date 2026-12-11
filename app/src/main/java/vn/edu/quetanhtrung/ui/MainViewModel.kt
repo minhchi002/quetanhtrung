@@ -86,7 +86,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val database = AppDatabase.getDatabase(application)
     private val duplicateDao = database.duplicateDao()
     private val prefs = application.getSharedPreferences("quetanhtrung_prefs", Context.MODE_PRIVATE)
-    private val periodicPrefs = application.getSharedPreferences("periodic_scan_preferences", Context.MODE_PRIVATE)
+    private val periodicPrefs = application
+        .getSharedPreferences("quetanhtrung_periodic_scan", Context.MODE_PRIVATE)
+        .also { target ->
+            // These settings used to live in "periodic_scan_preferences". Copy them once so an
+            // install that already schedules background scans does not silently lose the schedule.
+            val legacy = application.getSharedPreferences("periodic_scan_preferences", Context.MODE_PRIVATE)
+            if (target.all.isEmpty() && legacy.all.isNotEmpty()) {
+                target.edit {
+                    putBoolean(KEY_PERIODIC_ENABLED, legacy.getBoolean(KEY_PERIODIC_ENABLED, false))
+                    putInt(KEY_PERIODIC_DAYS, legacy.getInt(KEY_PERIODIC_DAYS, 7))
+                }
+            }
+        }
 
     // Writes run outside viewModelScope so they still finish if the user leaves the app,
     // and the mutex keeps them in order.
@@ -138,6 +150,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Days to apply when the notification permission result arrives. */
     var pendingPeriodicScanDays: Int? = null
+
+    private val _isDeleting = MutableStateFlow(false)
+
+    /** True while a batch delete runs, so the delete button can be disabled and a second tap ignored. */
+    val isDeleting: StateFlow<Boolean> = _isDeleting.asStateFlow()
 
     private var scanJob: Job? = null
 
@@ -371,6 +388,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             database.updateSavedGroups(remaining)
         }
         refreshStorageMetrics()
+    }
+
+    /**
+     * Marks the start of a batch delete. Returns false when one is already running, which is how a
+     * second tap on the delete button is ignored instead of starting a parallel delete.
+     */
+    fun beginDeleting(): Boolean = _isDeleting.compareAndSet(expect = false, update = true)
+
+    fun endDeleting() {
+        _isDeleting.value = false
     }
 
     fun setDeletionMethod(method: DeletionMethod) {

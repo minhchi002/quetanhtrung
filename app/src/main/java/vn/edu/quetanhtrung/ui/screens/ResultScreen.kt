@@ -176,6 +176,7 @@ private fun summarize(groups: List<DuplicateGroup>): SelectionSummary {
 fun ResultScreen(
     duplicateGroups: List<DuplicateGroup>,
     deletionMethod: DeletionMethod,
+    isDeleting: Boolean,
     onSetDeletionMethod: (DeletionMethod) -> Unit,
     onTogglePhoto: (Long) -> Unit,
     onToggleGroup: (groupId: String, select: Boolean) -> Unit,
@@ -228,7 +229,12 @@ fun ResultScreen(
             },
             bottomBar = {
                 if (duplicateGroups.isNotEmpty()) {
-                    DeleteBar(count = summary.ids.size, bytes = summary.bytes, onDelete = { requestDelete(summary.ids) })
+                    DeleteBar(
+                        count = summary.ids.size,
+                        bytes = summary.bytes,
+                        isDeleting = isDeleting,
+                        onDelete = { requestDelete(summary.ids) }
+                    )
                 }
             }
         ) { padding ->
@@ -754,9 +760,14 @@ private fun SelectionDot(selected: Boolean, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DeleteBar(count: Int, bytes: Long, onDelete: () -> Unit) {
+private fun DeleteBar(count: Int, bytes: Long, isDeleting: Boolean, onDelete: () -> Unit) {
     val size = LocalContext.current.formatFileSize(bytes)
-    val label = if (count > 0) stringResource(R.string.cleanup_selected) else stringResource(R.string.no_photo_selected)
+    val label = when {
+        isDeleting -> stringResource(R.string.deleting_photos, count)
+        count > 0 -> stringResource(R.string.cleanup_selected)
+        else -> stringResource(R.string.no_photo_selected)
+    }
+    val enabled = count > 0 && !isDeleting
 
     FloatingBottomBar {
         if (isLandscape()) {
@@ -774,7 +785,7 @@ private fun DeleteBar(count: Int, bytes: Long, onDelete: () -> Unit) {
                     onClick = onDelete,
                     kind = ButtonKind.Destructive,
                     icon = Icons.Default.Delete,
-                    enabled = count > 0
+                    enabled = enabled
                 )
             }
         } else {
@@ -798,7 +809,7 @@ private fun DeleteBar(count: Int, bytes: Long, onDelete: () -> Unit) {
                     .height(52.dp),
                 kind = ButtonKind.Destructive,
                 icon = Icons.Default.Delete,
-                enabled = count > 0,
+                enabled = enabled,
                 shape = RoundedCornerShape(18.dp)
             )
         }

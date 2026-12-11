@@ -101,5 +101,6 @@
     <string name="storage_free">Trống: %1$s</string>
     <string name="photo_size">Dung lượng: %1$s</string>
     <string name="no_scan_history_yet">Chưa có lần quét nào. Bấm \"Bắt đầu quét ảnh trùng\" ở trang chủ để quét lần đầu.</string>
+    <string name="deleting_photos">Đang xoá %1$s ảnh…</string>
     <string name="view_now">Xem ngay</string>
 </resources>
