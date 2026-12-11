@@ -1,0 +1,37 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+.kotlin
+
+# Scratch and Environment
+/.venv/
+/.artifacts/
+/*.zip
+/*.py
+test_scroll.kt
+
+# Rust build output
+/rust-core/target/
+
+# IntelliJ / Android Studio
+/.idea/
+
+# Keystores and signing config
+*.jks
+*.keystore
+/keystore.properties
+
+# JVM crash logs
+*.hprof
