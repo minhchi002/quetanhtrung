@@ -68,6 +68,17 @@ enum class DeletionMethod { ASK, TRASH, PERMANENT }
 /** Which screen opened the result list, so Back returns there. */
 enum class ResultOrigin { SCANNING, CLEANUP_SUGGESTIONS, SCAN_HISTORY }
 
+/**
+ * Photos waiting on a system confirmation dialog. This lives in the ViewModel, not in the Activity,
+ * so the request survives the Activity being recreated while the dialog is on screen.
+ */
+data class PendingDeletion(
+    val photos: List<PhotoItem>,
+    val toTrash: Boolean,
+    /** Android 10 only grants access for one photo; the delete has to run again afterwards. */
+    val retryAfterConsent: Boolean
+)
+
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = PhotoRepository(application)
@@ -117,6 +128,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _periodicScanDays = MutableStateFlow(periodicPrefs.getInt(KEY_PERIODIC_DAYS, 7))
     val periodicScanDays: StateFlow<Int> = _periodicScanDays.asStateFlow()
+
+    // Deletion state that has to outlive the Activity. All of it is only touched from the main thread.
+    /** Photos waiting on a system dialog, so a recreated Activity can still finish the request. */
+    var pendingDeletion: PendingDeletion? = null
+
+    /** All Files Access is offered once per session, not once per Activity instance. */
+    var allFilesAccessOffered = false
+
+    /** Days to apply when the notification permission result arrives. */
+    var pendingPeriodicScanDays: Int? = null
 
     private var scanJob: Job? = null
 

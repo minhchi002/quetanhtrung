@@ -42,11 +42,16 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import coil.Coil
 import coil.ImageLoader
 import coil.memory.MemoryCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import vn.edu.quetanhtrung.data.PhotoItem
 import vn.edu.quetanhtrung.ui.MainViewModel
+import vn.edu.quetanhtrung.ui.PendingDeletion
 import vn.edu.quetanhtrung.ui.ResultOrigin
 import vn.edu.quetanhtrung.ui.UiState
 import vn.edu.quetanhtrung.ui.components.AppButton
@@ -64,23 +69,12 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
-    /** Photos waiting on a system confirmation dialog. */
-    private class PendingDeletion(
-        val photos: List<PhotoItem>,
-        val toTrash: Boolean,
-        /** Android 10 only grants access; the delete has to be run again afterwards. */
-        val retryAfterConsent: Boolean
-    )
-
-    private var pendingDeletion: PendingDeletion? = null
-    private var allFilesAccessOffered = false
-    private var pendingPeriodicScanDays: Int? = null
-
     private val deleteRequestLauncher = registerForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        val pending = pendingDeletion ?: return@registerForActivityResult
-        pendingDeletion = null
+        // Read from the ViewModel: the Activity may have been recreated while the dialog was up.
+        val pending = viewModel.pendingDeletion ?: return@registerForActivityResult
+        viewModel.pendingDeletion = null
         if (result.resultCode != RESULT_OK) return@registerForActivityResult
         if (pending.retryAfterConsent) {
             deleteDirectly(pending.photos, pending.toTrash)
@@ -109,8 +103,8 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         // The scan runs either way; the permission only decides whether it can notify.
-        pendingPeriodicScanDays?.let { viewModel.setPeriodicScan(enabled = true, days = it) }
-        pendingPeriodicScanDays = null
+        viewModel.pendingPeriodicScanDays?.let { viewModel.setPeriodicScan(enabled = true, days = it) }
+        viewModel.pendingPeriodicScanDays = null
         if (!granted) {
             Toast.makeText(this, getString(R.string.periodic_notification_hint), Toast.LENGTH_LONG).show()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -199,7 +193,7 @@ class MainActivity : ComponentActivity() {
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            pendingPeriodicScanDays = days
+            viewModel.pendingPeriodicScanDays = days
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             viewModel.setPeriodicScan(enabled, days)
@@ -214,8 +208,8 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
             // All Files Access lets the app delete without a system dialog. It is offered once per
             // session; after that, or if it is declined, the system asks the user to confirm.
-            if (!allFilesAccessOffered) {
-                allFilesAccessOffered = true
+            if (!viewModel.allFilesAccessOffered) {
+                viewModel.allFilesAccessOffered = true
                 val opened = openSettings(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION) {
                     data = Uri.fromParts("package", packageName, null)
                 }
@@ -234,8 +228,43 @@ class MainActivity : ComponentActivity() {
         deleteDirectly(photos, trash)
     }
 
+    /** Result of the deletes that can run without asking the user. */
+    private class DirectDeleteOutcome(
+        val deleted: Set<Long>,
+        val needsConfirmation: List<PhotoItem>,
+        /** Android 10: the exception whose dialog unlocks one photo before the rest are retried. */
+        val consent: RecoverableSecurityException? = null,
+        val retryFrom: List<PhotoItem> = emptyList()
+    )
+
     /** Used with All Files Access, and on Android 10 and older. */
     private fun deleteDirectly(photos: List<PhotoItem>, toTrash: Boolean) {
+        lifecycleScope.launch {
+            // Deleting a batch is one content resolver call per photo, so it must not block the UI.
+            val outcome = withContext(Dispatchers.IO) { deleteBatchWithoutAsking(photos, toTrash) }
+
+            if (outcome.deleted.isNotEmpty()) onPhotosDeleted(outcome.deleted, toTrash)
+
+            val consent = outcome.consent
+            if (consent != null) {
+                viewModel.pendingDeletion =
+                    PendingDeletion(outcome.retryFrom, toTrash, retryAfterConsent = true)
+                deleteRequestLauncher.launch(
+                    IntentSenderRequest.Builder(consent.userAction.actionIntent.intentSender).build()
+                )
+                return@launch
+            }
+
+            if (outcome.needsConfirmation.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                requestSystemDeletion(outcome.needsConfirmation, toTrash)
+            } else if (outcome.deleted.isEmpty()) {
+                showDeleteFailed()
+            }
+        }
+    }
+
+    /** Blocking half of [deleteDirectly]; only called from [Dispatchers.IO]. */
+    private fun deleteBatchWithoutAsking(photos: List<PhotoItem>, toTrash: Boolean): DirectDeleteOutcome {
         val deleted = mutableSetOf<Long>()
         val needsConfirmation = mutableListOf<PhotoItem>()
 
@@ -251,10 +280,12 @@ class MainActivity : ComponentActivity() {
                     needsConfirmation += photo
                 } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && e is RecoverableSecurityException) {
                     // Android 10 asks about one photo at a time. This one and the rest are retried after it.
-                    if (deleted.isNotEmpty()) onPhotosDeleted(deleted, toTrash)
-                    pendingDeletion = PendingDeletion(photos.subList(index, photos.size), toTrash, retryAfterConsent = true)
-                    deleteRequestLauncher.launch(IntentSenderRequest.Builder(e.userAction.actionIntent.intentSender).build())
-                    return
+                    return DirectDeleteOutcome(
+                        deleted = deleted,
+                        needsConfirmation = needsConfirmation,
+                        consent = e,
+                        retryFrom = photos.subList(index, photos.size)
+                    )
                 } else {
                     Log.w(TAG, "No permission to delete ${photo.uri}", e)
                 }
@@ -263,12 +294,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        if (deleted.isNotEmpty()) onPhotosDeleted(deleted, toTrash)
-        if (needsConfirmation.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            requestSystemDeletion(needsConfirmation, toTrash)
-        } else if (deleted.isEmpty()) {
-            showDeleteFailed()
-        }
+        return DirectDeleteOutcome(deleted, needsConfirmation)
     }
 
     /** Throws [SecurityException] when the app may not change the photo. */
@@ -291,11 +317,11 @@ class MainActivity : ComponentActivity() {
             } else {
                 MediaStore.createDeleteRequest(contentResolver, uris)
             }
-            pendingDeletion = PendingDeletion(photos, toTrash, retryAfterConsent = false)
+            viewModel.pendingDeletion = PendingDeletion(photos, toTrash, retryAfterConsent = false)
             deleteRequestLauncher.launch(IntentSenderRequest.Builder(request.intentSender).build())
         } catch (e: RuntimeException) {
             Log.w(TAG, "Could not ask the system to delete photos", e)
-            pendingDeletion = null
+            viewModel.pendingDeletion = null
             showDeleteFailed()
         }
     }
