@@ -48,7 +48,7 @@ từng cụm, xếp hạng để giữ lại bản đẹp nhất rồi đề xu�
 Ảnh được so sánh bằng **perceptual hash** (dHash 64 bit + pHash 64 bit) chứ
 không phải so sánh từng byte, nên vẫn nhận ra ảnh trùng dù đã bị nén lại, đổi
 kích thước hay đổi định dạng. Phần tính toán nặng nằm trong thư viện Rust
-(`libphoton_rust.so`) gọi qua JNI để đạt tốc độ xử lý hàng nghìn ảnh.
+(`libquetanhtrung_core.so`) gọi qua JNI để đạt tốc độ xử lý hàng nghìn ảnh.
 
 ## Tính năng
 
@@ -70,13 +70,13 @@ kích thước hay đổi định dạng. Phần tính toán nặng nằm trong 
                                                              │
                                     ┌────────────────────────┘
                                     ▼
-                        ┌───────────────────────┐
-                        │   libphoton_rust.so   │
-                        │  dHash · pHash (DCT)  │
-                        │  sharpness · exposure │
-                        │  quality score        │
-                        └───────────┬───────────┘
-                                    ▼
+                        ┌────────────────────────────┐
+                        │ libquetanhtrung_core.so    │
+                        │  dHash · pHash (DCT)       │
+                        │  sharpness · exposure      │
+                        │  quality score             │
+                        └─────────────┬──────────────┘
+                                      ▼
                         DuplicatePhotoMatcher ──► Room (lịch sử)
                         (Hamming + gom cụm)  ──► MainViewModel ──► Compose UI
 ```
@@ -99,7 +99,7 @@ kích thước hay đổi định dạng. Phần tính toán nặng nằm trong 
 | Ngôn ngữ | Kotlin 2.5 | Toàn bộ tầng ứng dụng |
 | Giao diện | Jetpack Compose + Material 3 | Khai báo UI, theme sáng/tối tự viết |
 | Xử lý ảnh | Rust (`blake3`, `jni`) | Băm ảnh, chấm điểm, gom cụm |
-| Cầu nối | JNI (`libphoton_rust.so`) | Kotlin ↔ Rust, dữ liệu dạng mảng phẳng |
+| Cầu nối | JNI (`libquetanhtrung_core.so`) | Kotlin ↔ Rust, dữ liệu dạng mảng phẳng |
 | Lưu trữ | Room (KSP) | Lịch sử quét, nhóm ảnh trùng |
 | Nền | WorkManager | Quét định kỳ khi đang sạc |
 | Ảnh | Coil | Hiển thị thumbnail, cache bộ nhớ |
@@ -126,7 +126,7 @@ quetanhtrung/
 │   │   ├── screens/               Dashboard · Scanning · Result · Cleanup · History
 │   │   └── theme/                 Màu, typography, theme sáng/tối
 │   └── worker/PeriodicScanWorker.kt
-├── app/src/main/jniLibs/          libphoton_rust.so cho 3 ABI
+├── app/src/main/jniLibs/          libquetanhtrung_core.so cho 3 ABI
 ├── app/src/test/                  Unit test
 └── rust-core/
     ├── src/hashing.rs             dHash, pHash, độ nét, phơi sáng, điểm chất lượng

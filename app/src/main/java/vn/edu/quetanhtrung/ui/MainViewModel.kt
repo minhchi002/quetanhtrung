@@ -74,7 +74,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val hasher = CandidateHasher(application)
     private val database = AppDatabase.getDatabase(application)
     private val duplicateDao = database.duplicateDao()
-    private val prefs = application.getSharedPreferences("photon_prefs", Context.MODE_PRIVATE)
+    private val prefs = application.getSharedPreferences("quetanhtrung_prefs", Context.MODE_PRIVATE)
     private val periodicPrefs = application.getSharedPreferences("periodic_scan_preferences", Context.MODE_PRIVATE)
 
     // Writes run outside viewModelScope so they still finish if the user leaves the app,

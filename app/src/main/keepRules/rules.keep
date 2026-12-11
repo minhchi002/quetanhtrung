@@ -4,7 +4,7 @@
 # For more details, see
 #   https://d.android.com/r/tools/r8/keep-rules
 
-# Keep JNI bridge methods called from libphoton_rust.so
+# Keep JNI bridge methods called from libquetanhtrung_core.so
 -keep class vn.edu.quetanhtrung.nativebridge.RustPhotoEngine { *; }
 -keepclasseswithmembernames,includedescriptorclasses class * {
     native <methods>;

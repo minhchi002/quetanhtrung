@@ -3,7 +3,7 @@ package vn.edu.quetanhtrung.nativebridge
 import vn.edu.quetanhtrung.data.PhotoItem
 
 /**
- * JNI bindings for the Rust library in `rust-core` (`libphoton_rust.so`).
+ * JNI bindings for the Rust library in `rust-core` (`libquetanhtrung_core.so`).
  *
  * Photo lists are sent as one flat LongArray per call. [isAvailable] is false when the library
  * cannot be loaded, for example in JVM unit tests; callers then use their Kotlin code instead.
@@ -19,7 +19,7 @@ internal object RustPhotoEngine {
     )
 
     val isAvailable: Boolean = try {
-        System.loadLibrary("photon_rust")
+        System.loadLibrary("quetanhtrung_core")
         true
     } catch (_: Throwable) {
         false

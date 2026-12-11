@@ -43,7 +43,7 @@ android {
 }
 
 tasks.withType<Test>().configureEach {
-    // Suppress JDK native-access warning when RustPhotoEngine probes System.loadLibrary("photon_rust").
+    // Suppress JDK native-access warning when RustPhotoEngine probes System.loadLibrary("quetanhtrung_core").
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 

@@ -1,11 +1,11 @@
 [package]
-name = "photon_rust"
+name = "quetanhtrung_core"
 version = "0.1.0"
 edition = "2021"
 description = "Perceptual hashing, image quality scoring and duplicate grouping for the photo cleanup app"
 
 [lib]
-name = "photon_rust"
+name = "quetanhtrung_core"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]

@@ -384,7 +384,7 @@ mod tests {
 
     #[test]
     fn blake3_distinguishes_content() {
-        assert_eq!(blake3_bytes(b"photon-test"), blake3_bytes(b"photon-test"));
-        assert_ne!(blake3_bytes(b"photon-test-1"), blake3_bytes(b"photon-test-2"));
+        assert_eq!(blake3_bytes(b"quetanhtrung-test"), blake3_bytes(b"quetanhtrung-test"));
+        assert_ne!(blake3_bytes(b"quetanhtrung-test-1"), blake3_bytes(b"quetanhtrung-test-2"));
     }
 }

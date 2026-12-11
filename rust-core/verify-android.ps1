@@ -48,7 +48,7 @@ if (-not $expectedSymbols) {
 }
 
 foreach ($abi in @("arm64-v8a", "armeabi-v7a", "x86_64")) {
-    $so = Join-Path $JniLibs "$abi\libphoton_rust.so"
+    $so = Join-Path $JniLibs "$abi\libquetanhtrung_core.so"
     if (-not (Test-Path $so)) {
         throw "Missing native library: $so"
     }
